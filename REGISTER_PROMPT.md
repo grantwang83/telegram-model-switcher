@@ -10,7 +10,7 @@
 3. 在 `plugins.installs` 中添加：
    ```json
    "telegram-model-switcher": {
-     "source": "local",
+     "source": "path",
      "installPath": "~/.openclaw/extensions/telegram-model-switcher"
    }
    ```

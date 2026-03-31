@@ -12,7 +12,6 @@ export default {
     const cfg = api.config;
 
     // Build alias → { provider, model } map from config
-    // agents.defaults.models has entries like "cedricapi/gpt-5.4": { alias: "GPT 5.4" }
     const aliasMap = new Map<string, { provider: string; model: string; alias: string }>();
     const modelsConfig = (cfg as any)?.agents?.defaults?.models;
     if (modelsConfig && typeof modelsConfig === "object") {
@@ -22,7 +21,7 @@ export default {
           const slashIdx = fullKey.indexOf("/");
           if (slashIdx > 0) {
             const provider = fullKey.slice(0, slashIdx);
-            const model = fullKey.slice(slashIdx + 1); // keeps nested slashes like "openai/gpt-5.4-pro"
+            const model = fullKey.slice(slashIdx + 1);
             aliasMap.set(alias.toLowerCase(), { provider, model, alias });
           }
         }
@@ -33,16 +32,19 @@ export default {
       `[model-switcher] Loaded ${aliasMap.size} aliases: ${[...aliasMap.keys()].join(", ")}`
     );
 
-    // Register inbound_claim hook with high priority
-    api.on(
-      "inbound_claim",
-      async (event, ctx) => {
-        // Only handle telegram messages
-        if (event.channel !== "telegram") return;
+    if (typeof api.on !== "function") {
+      api.logger.warn?.("[model-switcher] api.on not available. Hook not registered.");
+      return;
+    }
 
+    // Use before_dispatch — this hook is actually called in the telegram message flow
+    // (inbound_claim only fires for plugin-owned conversation bindings)
+    api.on(
+      "before_dispatch",
+      async (event, ctx) => {
         const text = (event.body ?? event.content ?? "").trim();
 
-        // Match "切<alias>" pattern (Chinese character 切 + model alias)
+        // Match "切<alias>" pattern
         const match = text.match(/^切\s*(.+)$/);
         if (!match) return;
 
@@ -50,54 +52,35 @@ export default {
         const target = aliasMap.get(requested);
 
         if (!target) {
-          // Unknown alias — send help message listing available aliases
           const available = [...aliasMap.entries()]
             .map(([alias, t]) => `  ${alias} → ${t.provider}/${t.model}`)
             .join("\n");
-
-          try {
-            const chatId = ctx.conversationId ?? event.conversationId;
-            if (chatId) {
-              await runtime.channel.telegram.sendMessageTelegram(
-                chatId,
-                `未知模型别名「${match[1].trim()}」\n\n可用模型:\n${available}`,
-                {}
-              );
-            }
-          } catch (err) {
-            api.logger.error?.(`[model-switcher] Failed to send unknown-alias reply: ${err}`);
-          }
-          return { handled: true };
+          return {
+            handled: true,
+            text: `未知模型别名「${match[1].trim()}」\n\n可用模型:\n${available}`,
+          };
         }
 
         // Switch model by updating session store
         try {
-          const agentId = undefined; // use default agent
-          const storePath = runtime.channel.session.resolveStorePath(
-            (cfg as any)?.agents?.defaults?.workspace,
-            { agentId }
-          );
-
-          // Derive session key from context (same pattern as telegram channel)
-          const sessionConversationId = ctx.conversationId;
-          if (!sessionConversationId) {
-            api.logger.error?.("[model-switcher] No conversationId in context");
-            return { handled: true };
+          const sessionKey = (ctx as any).sessionKey ?? (event as any).sessionKey;
+          if (!sessionKey) {
+            api.logger.error?.("[model-switcher] No sessionKey in context");
+            return { handled: true, text: "切换失败: 无法获取 sessionKey" };
           }
 
-          // Build session key: telegram channels use "telegram:<conversationId>"
-          const sessionKey = `telegram:${sessionConversationId}`;
+          const storePath = runtime.channel.session.resolveStorePath(
+            undefined,
+            { agentId: "main" }
+          );
 
-          // Use loadSessionStore + saveSessionStore for the update
           const { loadSessionStore, saveSessionStore } = runtime.agent.session;
           const store = loadSessionStore(storePath, { skipCache: true });
           const entry = store[sessionKey] ?? {};
           store[sessionKey] = entry;
 
-          // Apply model override
           entry.providerOverride = target.provider;
           entry.modelOverride = target.model;
-          // Clear runtime model fields so next request picks up the override
           delete (entry as any).model;
           delete (entry as any).modelProvider;
           delete (entry as any).contextTokens;
@@ -112,30 +95,14 @@ export default {
             `[model-switcher] Switched to ${target.provider}/${target.model} (alias: ${target.alias}) for session ${sessionKey}`
           );
 
-          // Notify user
-          const chatId = ctx.conversationId;
-          if (chatId) {
-            await runtime.channel.telegram.sendMessageTelegram(
-              chatId,
-              `✅ 已切换到 ${target.alias} (${target.provider}/${target.model})`,
-              {}
-            );
-          }
+          return {
+            handled: true,
+            text: `已切换到 ${target.alias} (${target.provider}/${target.model})`,
+          };
         } catch (err) {
           api.logger.error?.(`[model-switcher] Failed to switch model: ${err}`);
-          const chatId = ctx.conversationId;
-          if (chatId) {
-            try {
-              await runtime.channel.telegram.sendMessageTelegram(
-                chatId,
-                `❌ 切换模型失败: ${err}`,
-                {}
-              );
-            } catch {}
-          }
+          return { handled: true, text: `切换模型失败: ${err}` };
         }
-
-        return { handled: true };
       },
       { priority: 200 }
     );

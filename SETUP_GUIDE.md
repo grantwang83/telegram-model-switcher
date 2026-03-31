@@ -130,14 +130,13 @@ gh repo view --web
 
 ## 四、在另一台电脑上安装插件
 
-在新电脑��执行这 3 步：
+在新电脑上执行以下步骤：
 
 ### 4.1 克隆插件
 ```bash
-git clone https://github.com/你的GitHub用户名/telegram-model-switcher \
+git clone https://github.com/grantwang83/telegram-model-switcher \
   ~/.openclaw/extensions/telegram-model-switcher
 ```
-> 把 `你的GitHub用户名` 换成你真实的用户名
 
 ### 4.2 安装依赖
 ```bash
@@ -145,15 +144,16 @@ cd ~/.openclaw/extensions/telegram-model-switcher && npm install
 ```
 
 ### 4.3 注册插件
-把下面这段话直接发给那台机器上的 Claude Code（也存在 REGISTER_PROMPT.md 中了）：
+把 `REGISTER_PROMPT.md` 的内容直接发给那台机器上的 Claude Code。它会自动完成以下操作：
+1. 在 `plugins.allow` 中同时添加 `"telegram"` 和 `"telegram-model-switcher"`（**重要：必须两个都加，否则 Telegram 通道会被禁用**）
+2. 在 `plugins.entries` 中注册插件
+3. 在 `plugins.installs` 中添加本地路径（自动展开 `$HOME`）
+4. 执行 `openclaw config validate` 和 `openclaw plugins doctor` 验证
 
-> 请帮我在 openclaw 配置文件 ~/.openclaw/openclaw.json 中注册 telegram-model-switcher 插件。需要修改3处：
-> 1. 在 plugins.allow 数组中添加 "telegram-model-switcher"
-> 2. 在 plugins.entries 中添加 "telegram-model-switcher": { "enabled": true }
-> 3. 在 plugins.installs 中添加 "telegram-model-switcher": { "source": "local", "installPath": "实际绝对路径" }
-
-### 4.4 重启 openclaw
+### 4.4 验证并重启
 ```bash
+openclaw config validate
+openclaw plugins doctor
 openclaw restart
 ```
 

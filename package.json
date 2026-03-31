@@ -1,0 +1,17 @@
+{
+  "name": "telegram-model-switcher",
+  "version": "1.0.0",
+  "description": "Intercept '切<alias>' messages to switch models without LLM",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "openclaw": "2026.3.23"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}
